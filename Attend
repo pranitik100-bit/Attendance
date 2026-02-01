@@ -1,0 +1,119 @@
+# QR Code Based Attendance System (Without pyzbar)
+# Required Libraries:
+# pip install qrcode opencv-python
+
+import qrcode
+import cv2
+import hashlib
+import datetime
+import json
+
+
+# -----------------------------
+# Student Database
+# -----------------------------
+students = {
+    "student123": {"name": "Alice"},
+    "student456": {"name": "Bob"}
+}
+
+SECRET_KEY = "mysecret"
+QR_VALID_TIME = 600  # 10 minutes
+
+# -----------------------------
+# Generate QR Code
+# -----------------------------
+def generate_qr(session_id):
+    timestamp = datetime.datetime.now().isoformat()
+    data = session_id + "|" + timestamp
+
+    hash_value = hashlib.sha256((data + SECRET_KEY).encode()).hexdigest()
+    qr_data = data + "|" + hash_value
+
+    img = qrcode.make(qr_data)
+    img.save(f"session_{session_id}_qr.png")
+
+    print("QR Code Generated Successfully")
+
+# -----------------------------
+# Scan QR Code (Using OpenCV)
+# -----------------------------
+def scan_qr():
+    cap = cv2.VideoCapture(0)
+    detector = cv2.QRCodeDetector()
+
+    print("Scan the QR Code (Press q to quit)")
+
+    while True:
+        ret, frame = cap.read()
+        if not ret:
+            continue
+
+        data, bbox, _ = detector.detectAndDecode(frame)
+        if data:
+            cap.release()
+            cv2.destroyAllWindows()
+            return data
+
+        cv2.imshow("QR Scanner", frame)
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            break
+
+    cap.release()
+    cv2.destroyAllWindows()
+    return None
+
+# -----------------------------
+# Verify Attendance
+# -----------------------------
+def verify_attendance(qr_data, student_id):
+    try:
+        session_id, timestamp, hash_value = qr_data.split("|")
+        original_data = session_id + "|" + timestamp
+
+        expected_hash = hashlib.sha256((original_data + SECRET_KEY).encode()).hexdigest()
+        if hash_value != expected_hash:
+            return False
+
+        qr_time = datetime.datetime.fromisoformat(timestamp)
+        if (datetime.datetime.now() - qr_time).total_seconds() > QR_VALID_TIME:
+            return False
+
+        if student_id not in students:
+            return False
+
+        return True
+    except:
+        return False
+
+# -----------------------------
+# Main Program
+# -----------------------------
+def main():
+    session_id = "class101"
+    generate_qr(session_id)
+
+    student_id = input("Enter Student ID: ")
+    qr_data = scan_qr()
+
+    if qr_data and verify_attendance(qr_data, student_id):
+        attendance = {
+            "student_id": student_id,
+            "name": students[student_id]["name"],
+            "session_id": session_id,
+            "time": datetime.datetime.now().isoformat()
+        }
+
+        with open("attendance_log.json", "a") as file:
+            json.dump(attendance, file)
+            file.write("\n")
+
+        print("Attendance Marked for", students[student_id]["name"])
+    else:
+        print("Invalid QR Code or Unauthorized Student")
+
+# -----------------------------
+# Run Program
+# -----------------------------
+if __name__ == "__main__":
+    main()
